@@ -1,0 +1,523 @@
+-- COIN ADMIN PANEL V6
+-- WALK 50 + SETTLE TIME + ANTI-STUCK (FIX CAY COIN 7) + REMOTE COLLECT
+-- ORDER: 8 9 10 4 3 2 1 5 6 7
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local TeleportService = game:GetService("TeleportService")
+local HttpService = game:GetService("HttpService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local player = Players.LocalPlayer
+
+-- ============================================
+-- CONFIG
+-- ============================================
+
+local WALK_SPEED = 50
+local COLLECT_DELAY = 0.6
+local COLLECT_RADIUS = 7          -- Tăng từ 4 lên 7 để không bị cây làm lố tầm
+local SETTLE_TIME = 0.3
+local MAX_RETRY = 3
+local RETRY_DELAY = 0.4
+local MAX_WALK_TIME = 12          -- Tăng timeout một chút cho coin 7
+local STUCK_TIME = 0.5            -- Nếu kẹt 0.5s thì tự vượt vật cản
+
+-- THỨ TỰ NHẶT: 8 9 10 4 3 2 1 5 6 7
+local coins = {
+    {id="spawner8_54_2_57", pos=Vector3.new(54,2,57)},
+    {id="spawner9_-26_2_33", pos=Vector3.new(-26,2,33)},
+    {id="spawner10_-99_2_46", pos=Vector3.new(-99,2,46)},
+    {id="spawner4_83_2_9", pos=Vector3.new(83,2,9)},
+    {id="spawner3_18_2_5", pos=Vector3.new(18,2,5)},
+    {id="spawner2_-45_2_-2", pos=Vector3.new(-45,2,-2)},
+    {id="spawner1_-105_2_-15", pos=Vector3.new(-105,2,-15)},
+    {id="spawner5_-36_2_-93", pos=Vector3.new(-36,2,-93)},
+    {id="spawner6_57_2_-58", pos=Vector3.new(57,2,-58)},
+    {id="spawner7_116_2_-56", pos=Vector3.new(116,2,-56)}
+}
+
+local farming = false
+
+-- ============================================
+-- REMOTE
+-- ============================================
+
+local collectEvent = nil
+local function getCollectEvent()
+    if collectEvent then return collectEvent end
+    local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+    if remotes then collectEvent = remotes:FindFirstChild("CollectCoin") end
+    if not collectEvent then
+        for _, obj in ipairs(ReplicatedStorage:GetDescendants()) do
+            if obj:IsA("RemoteEvent") and obj.Name == "CollectCoin" then
+                collectEvent = obj
+                break
+            end
+        end
+    end
+    return collectEvent
+end
+
+-- ============================================
+-- SETTINGS
+-- ============================================
+
+local SETTINGS_KEY = "COIN_ADMIN_V6_" .. tostring(player.UserId)
+
+local defaultSettings = {
+    autoRejoin = true, rejoinDelay = 1, autoStart = false,
+    collectDelay = 0.6, walkSpeed = 50, maxRetry = 3, settleTime = 0.3,
+}
+
+local function loadSettings()
+    local ok, data = pcall(function()
+        if writefile and readfile and isfile and isfile(SETTINGS_KEY..".json") then
+            return readfile(SETTINGS_KEY..".json")
+        end
+    end)
+    if ok and data then
+        local ok2, parsed = pcall(function() return HttpService:JSONDecode(data) end)
+        if ok2 and parsed then
+            for k, v in pairs(defaultSettings) do
+                if parsed[k] ~= nil then defaultSettings[k] = parsed[k] end
+            end
+        end
+    end
+    return defaultSettings
+end
+
+local function saveSettings()
+    local ok, json = pcall(function() return HttpService:JSONEncode(defaultSettings) end)
+    if ok then pcall(function() if writefile then writefile(SETTINGS_KEY..".json", json) end end) end
+end
+
+local settings = loadSettings()
+COLLECT_DELAY = settings.collectDelay
+WALK_SPEED = settings.walkSpeed
+MAX_RETRY = settings.maxRetry
+SETTLE_TIME = settings.settleTime
+
+-- ============================================
+-- GUI
+-- ============================================
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "CoinAdminPanelV6"
+gui.ResetOnSpawn = false
+gui.Parent = player:WaitForChild("PlayerGui")
+
+local function round(o, r)
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, r); c.Parent = o
+end
+
+local main = Instance.new("Frame")
+main.Size = UDim2.new(0.88,0,0.72,0)
+main.Position = UDim2.new(0.06,0,0.14,0)
+main.BackgroundColor3 = Color3.fromRGB(25,25,32)
+main.BorderSizePixel = 0
+main.Parent = gui
+round(main,14)
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1,-55,0,48)
+title.BackgroundTransparency = 1
+title.Text = "COIN WALK V6"
+title.TextColor3 = Color3.new(1,1,1)
+title.Font = Enum.Font.GothamBold
+title.TextSize = 17
+title.Parent = main
+
+local hide = Instance.new("TextButton")
+hide.Size = UDim2.fromOffset(38,38)
+hide.Position = UDim2.new(1,-44,0,5)
+hide.BackgroundColor3 = Color3.fromRGB(180,55,55)
+hide.Text = "X"
+hide.TextColor3 = Color3.new(1,1,1)
+hide.Font = Enum.Font.GothamBold
+hide.TextSize = 16
+hide.Parent = main
+round(hide,8)
+
+local reopen = Instance.new("TextButton")
+reopen.Size = UDim2.fromOffset(55,55)
+reopen.Position = UDim2.new(1,-70,0.5,-27)
+reopen.BackgroundColor3 = Color3.fromRGB(65,65,90)
+reopen.Text = "🤣"
+reopen.TextSize = 28
+reopen.Visible = false
+reopen.Parent = gui
+round(reopen,28)
+
+hide.MouseButton1Click:Connect(function() main.Visible = false; reopen.Visible = true end)
+reopen.MouseButton1Click:Connect(function() main.Visible = true; reopen.Visible = false end)
+
+local status = Instance.new("TextLabel")
+status.Size = UDim2.new(1,-30,0,45)
+status.Position = UDim2.new(0,15,0,65)
+status.BackgroundColor3 = Color3.fromRGB(35,35,45)
+status.Text = "STATUS: READY"
+status.TextColor3 = Color3.fromRGB(100,220,140)
+status.Font = Enum.Font.GothamBold
+status.TextSize = 12
+status.Parent = main
+round(status,8)
+
+local function setStatus(value)
+    status.Text = "STATUS: "..value
+end
+
+local progress = Instance.new("TextLabel")
+progress.Size = UDim2.new(1,-30,0,30)
+progress.Position = UDim2.new(0,15,0,120)
+progress.BackgroundTransparency = 1
+progress.Text = "COIN: 0 / 10"
+progress.TextColor3 = Color3.new(1,1,1)
+progress.Font = Enum.Font.GothamBold
+progress.TextSize = 13
+progress.Parent = main
+
+local farmButton = Instance.new("TextButton")
+farmButton.Size = UDim2.new(1,-30,0,55)
+farmButton.Position = UDim2.new(0,15,0,165)
+farmButton.BackgroundColor3 = Color3.fromRGB(35,160,85)
+farmButton.Text = "START WALK"
+farmButton.TextColor3 = Color3.new(1,1,1)
+farmButton.Font = Enum.Font.GothamBold
+farmButton.TextSize = 17
+farmButton.Parent = main
+round(farmButton,12)
+
+local settingsButton = Instance.new("TextButton")
+settingsButton.Size = UDim2.new(0.5,-20,0,40)
+settingsButton.Position = UDim2.new(0,15,0,230)
+settingsButton.BackgroundColor3 = Color3.fromRGB(60,60,90)
+settingsButton.Text = "SETTINGS"
+settingsButton.TextColor3 = Color3.new(1,1,1)
+settingsButton.Font = Enum.Font.GothamBold
+settingsButton.TextSize = 14
+settingsButton.Parent = main
+round(settingsButton,10)
+
+local settingsPanel = Instance.new("Frame")
+settingsPanel.Size = UDim2.new(1,-30,0,260)
+settingsPanel.Position = UDim2.new(0,15,0,280)
+settingsPanel.BackgroundColor3 = Color3.fromRGB(35,35,45)
+settingsPanel.BorderSizePixel = 0
+settingsPanel.Visible = false
+settingsPanel.Parent = main
+round(settingsPanel,10)
+
+local function makeToggle(parent, y, labelText, key)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(1,-20,0,32)
+    btn.Position = UDim2.new(0,10,0,y)
+    btn.BackgroundColor3 = settings[key] and Color3.fromRGB(35,160,85) or Color3.fromRGB(80,80,100)
+    btn.Text = labelText .. ": " .. (settings[key] and "ON" or "OFF")
+    btn.TextColor3 = Color3.new(1,1,1)
+    btn.Font = Enum.Font.GothamBold
+    btn.TextSize = 13
+    btn.Parent = parent
+    round(btn,6)
+    btn.MouseButton1Click:Connect(function()
+        settings[key] = not settings[key]
+        btn.Text = labelText .. ": " .. (settings[key] and "ON" or "OFF")
+        btn.BackgroundColor3 = settings[key] and Color3.fromRGB(35,160,85) or Color3.fromRGB(80,80,100)
+        saveSettings()
+    end)
+end
+
+makeToggle(settingsPanel, 8,  "AUTO REJOIN",  "autoRejoin")
+makeToggle(settingsPanel, 46, "AUTO START",   "autoStart")
+
+local function makeSlider(parent, y, labelText, key, min, max, step, onChange)
+    local frame = Instance.new("Frame")
+    frame.Size = UDim2.new(1,-20,0,36)
+    frame.Position = UDim2.new(0,10,0,y)
+    frame.BackgroundTransparency = 1
+    frame.Parent = parent
+
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(0.55,0,0,20)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = labelText .. ": " .. tostring(settings[key])
+    lbl.TextColor3 = Color3.new(1,1,1)
+    lbl.Font = Enum.Font.GothamBold
+    lbl.TextSize = 12
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.Parent = frame
+
+    local minus = Instance.new("TextButton")
+    minus.Size = UDim2.fromOffset(28,28)
+    minus.Position = UDim2.new(1,-70,0,4)
+    minus.BackgroundColor3 = Color3.fromRGB(80,80,100)
+    minus.Text = "-"
+    minus.TextColor3 = Color3.new(1,1,1)
+    minus.Font = Enum.Font.GothamBold
+    minus.TextSize = 16
+    minus.Parent = frame
+    round(minus,6)
+
+    local plus = Instance.new("TextButton")
+    plus.Size = UDim2.fromOffset(28,28)
+    plus.Position = UDim2.new(1,-38,0,4)
+    plus.BackgroundColor3 = Color3.fromRGB(80,80,100)
+    plus.Text = "+"
+    plus.TextColor3 = Color3.new(1,1,1)
+    plus.Font = Enum.Font.GothamBold
+    plus.TextSize = 16
+    plus.Parent = frame
+    round(plus,6)
+
+    local function apply(v)
+        settings[key] = v
+        lbl.Text = labelText .. ": " .. tostring(v)
+        if onChange then onChange(v) end
+        saveSettings()
+    end
+
+    minus.MouseButton1Click:Connect(function() apply(math.max(min, settings[key]-step)) end)
+    plus.MouseButton1Click:Connect(function() apply(math.min(max, settings[key]+step)) end)
+end
+
+makeSlider(settingsPanel, 84,  "REJOIN DELAY (s)", "rejoinDelay", 1, 10, 1)
+makeSlider(settingsPanel, 124, "COLLECT DELAY (s)", "collectDelay", 0.1, 2, 0.1, function(v) COLLECT_DELAY = v end)
+makeSlider(settingsPanel, 164, "WALK SPEED", "walkSpeed", 10, 150, 5, function(v) WALK_SPEED = v end)
+makeSlider(settingsPanel, 204, "SETTLE TIME (s)", "settleTime", 0, 1, 0.05, function(v) SETTLE_TIME = v end)
+makeSlider(settingsPanel, 244, "MAX RETRY", "maxRetry", 1, 5, 1, function(v) MAX_RETRY = v end)
+
+settingsButton.MouseButton1Click:Connect(function()
+    settingsPanel.Visible = not settingsPanel.Visible
+end)
+
+-- ============================================
+-- WALK + ANTI-STUCK (CHỐNG VƯỚNG CÂY) + SETTLE
+-- ============================================
+
+local function getChar()
+    local char = player.Character
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    return char, root, hum
+end
+
+local function waitUntilStill(maxTime)
+    local char, root, hum = getChar()
+    if not root then return end
+
+    local t0 = tick()
+    while tick() - t0 < maxTime do
+        RunService.Heartbeat:Wait()
+        if root.AssemblyLinearVelocity.Magnitude < 1 then
+            break
+        end
+    end
+    task.wait(0.05)
+end
+
+local function walkTo(targetPos)
+    local char, root, hum = getChar()
+    if not root or not hum then return false end
+
+    -- Điểm đích cao hơn 1 chút để tránh vướng gốc cây thấp
+    local aimPos = targetPos + Vector3.new(0, 1, 0)
+
+    hum.WalkSpeed = WALK_SPEED
+    hum:MoveTo(aimPos)
+
+    local t0 = tick()
+    local lastPos = root.Position
+    local stuckTimer = 0
+    local unstuckCount = 0
+    local reached = false
+
+    while farming and tick() - t0 < MAX_WALK_TIME do
+        RunService.Heartbeat:Wait()
+
+        local d = (targetPos - root.Position).Magnitude
+        if d <= COLLECT_RADIUS then
+            reached = true
+            break
+        end
+
+        -- Kiểm tra kẹt cây
+        if (root.Position - lastPos).Magnitude < 0.5 then
+            stuckTimer += 0.1
+        else
+            stuckTimer = 0
+            lastPos = root.Position
+        end
+
+        -- Nếu kẹt quá STUCK_TIME -> dịch chuyển nhẹ qua vật cản (an toàn)
+        if stuckTimer >= STUCK_TIME and unstuckCount < 3 then
+            unstuckCount += 1
+            stuckTimer = 0
+
+            -- Dịch 2.5 stud về phía coin (giữ nguyên độ cao Y)
+            local dir = (targetPos - root.Position)
+            dir = Vector3.new(dir.X, 0, dir.Z)
+            if dir.Magnitude > 0.1 then
+                local step = dir.Unit * 2.5
+                local newPos = root.Position + step
+                root.CFrame = CFrame.new(newPos, newPos + dir.Unit * 5)
+            end
+            hum:MoveTo(aimPos)
+        end
+    end
+
+    hum:MoveTo(root.Position)
+
+    if reached then
+        waitUntilStill(1)
+    end
+
+    return reached
+end
+
+local function collectCoin(coin, event)
+    local ok = walkTo(coin.pos)
+    if not ok then
+        setStatus("Skip (too far): " .. coin.id)
+        return false
+    end
+
+    task.wait(SETTLE_TIME)
+
+    local success = false
+    for attempt = 1, MAX_RETRY do
+        if not farming then break end
+
+        setStatus("TRY " .. attempt .. "/" .. MAX_RETRY .. ": " .. coin.id)
+
+        if event then
+            pcall(function()
+                event:FireServer(coin.id)
+            end)
+        end
+
+        task.wait(RETRY_DELAY)
+
+        local gone = true
+        for _, obj in ipairs(workspace:GetDescendants()) do
+            if obj:IsA("BasePart") and obj.Name == coin.id then
+                gone = false
+                break
+            end
+        end
+        if gone then
+            success = true
+            break
+        end
+    end
+
+    task.wait(COLLECT_DELAY)
+    return success
+end
+
+-- ============================================
+-- AUTO REJOIN
+-- ============================================
+
+local function rejoinGame()
+    setStatus("REJOINING...")
+    task.wait(settings.rejoinDelay)
+    pcall(function()
+        TeleportService:Teleport(game.PlaceId, player)
+    end)
+end
+
+local function stopFarm()
+    farming = false
+    farmButton.Text = "START WALK"
+    farmButton.BackgroundColor3 = Color3.fromRGB(35,160,85)
+    setStatus("STOPPED")
+end
+
+local function startFarm()
+    if farming then
+        stopFarm()
+        return
+    end
+
+    local event = getCollectEvent()
+    if not event then
+        setStatus("KHONG TIM THAY CollectCoin!")
+        return
+    end
+
+    farming = true
+    farmButton.Text = "STOP WALK"
+    farmButton.BackgroundColor3 = Color3.fromRGB(190,55,55)
+
+    task.spawn(function()
+        while farming do
+            for i, coin in ipairs(coins) do
+                if not farming then break end
+                progress.Text = "COIN: "..i.." / "..#coins
+                collectCoin(coin, event)
+            end
+
+            if farming then
+                progress.Text = "COIN: 10 / 10"
+                setStatus("ROUND COMPLETED")
+                task.wait(0.5)
+
+                if settings.autoRejoin then
+                    farming = false
+                    farmButton.Text = "START WALK"
+                    farmButton.BackgroundColor3 = Color3.fromRGB(35,160,85)
+                    rejoinGame()
+                    break
+                end
+
+                progress.Text = "COIN: 0 / 10"
+            end
+        end
+
+        farmButton.Text = "START WALK"
+        farmButton.BackgroundColor3 = Color3.fromRGB(35,160,85)
+    end)
+end
+
+farmButton.MouseButton1Click:Connect(startFarm)
+
+if settings.autoStart then
+    task.wait(1)
+    startFarm()
+end
+
+-- DRAG MENU
+
+local dragging = false
+local dragStart, startPosition
+
+title.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.Touch
+    or input.UserInputType == Enum.UserInputType.MouseButton1 then
+        dragging = true
+        dragStart = input.Position
+        startPosition = main.Position
+    end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+    if dragging and (input.UserInputType == Enum.UserInputType.Touch
+    or input.UserInputType == Enum.UserInputType.MouseMovement) then
+        local delta = input.Position - dragStart
+        main.Position = UDim2.new(
+            startPosition.X.Scale, startPosition.X.Offset + delta.X,
+            startPosition.Y.Scale, startPosition.Y.Offset + delta.Y
+        )
+    end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.Touch
+    or input.UserInputType == Enum.UserInputType.MouseButton1 then
+        dragging = false
+    end
+end)
+
+setStatus("READY - ANTI-STUCK + ORDER 8-9-10-4-3-2-1-5-6-7")
