@@ -1,0 +1,396 @@
+-- ============================================
+-- Menu Bay Roblox - Mượt + Viền 7 màu (Arceus X)
+-- Chữ "Script by DZS_AnhTu" + viền đổi 7 màu
+-- ============================================
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+local isFlying = false
+local flySpeed = 60
+local bv, bg = nil, nil
+local flyConnection = nil
+local currentVelocity = Vector3.zero
+
+-- ============================================
+-- BẢNG MÀU 7 SẮC CẦU VỒNG
+-- ============================================
+local rainbowColors = {
+    Color3.fromRGB(255, 0, 0),     -- đỏ
+    Color3.fromRGB(255, 127, 0),   -- cam
+    Color3.fromRGB(255, 255, 0),   -- vàng
+    Color3.fromRGB(0, 255, 0),     -- lục
+    Color3.fromRGB(0, 127, 255),   -- lam
+    Color3.fromRGB(75, 0, 130),    -- chàm
+    Color3.fromRGB(148, 0, 211),   -- tím
+}
+
+local strokeList = {} -- danh sách UIStroke để đổi màu
+
+-- Hàm tạo UIStroke và thêm vào danh sách
+local function addRainbowStroke(parent, thickness)
+    local stroke = Instance.new("UIStroke")
+    stroke.Thickness = thickness or 1.5
+    stroke.Color = Color3.fromRGB(255, 0, 0)
+    stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    stroke.Parent = parent
+    table.insert(strokeList, stroke)
+    return stroke
+end
+
+-- ============================================
+-- GIAO DIỆN
+-- ============================================
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "FlyMenuGui"
+screenGui.ResetOnSpawn = false
+screenGui.Parent = playerGui
+
+local mainFrame = Instance.new("Frame")
+mainFrame.Size = UDim2.new(0, 220, 0, 290)
+mainFrame.Position = UDim2.new(0.5, -110, 0.5, -145)
+mainFrame.BackgroundColor3 = Color3.fromRGB(25, 28, 38)
+mainFrame.BorderSizePixel = 0
+mainFrame.Active = true
+mainFrame.Parent = screenGui
+
+local mainCorner = Instance.new("UICorner")
+mainCorner.CornerRadius = UDim.new(0, 14)
+mainCorner.Parent = mainFrame
+
+addRainbowStroke(mainFrame, 2)
+
+local titleLabel = Instance.new("TextLabel")
+titleLabel.Size = UDim2.new(1, -80, 0, 40)
+titleLabel.Position = UDim2.new(0, 8, 0, 0)
+titleLabel.BackgroundTransparency = 1
+titleLabel.Text = "✈ MENU BAY"
+titleLabel.TextColor3 = Color3.fromRGB(100, 220, 255)
+titleLabel.TextSize = 18
+titleLabel.Font = Enum.Font.GothamBold
+titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+titleLabel.Parent = mainFrame
+
+-- Chữ "Script by DZS_AnhTu" đổi 7 màu
+local creditLabel = Instance.new("TextLabel")
+creditLabel.Size = UDim2.new(1, -16, 0, 18)
+creditLabel.Position = UDim2.new(0, 8, 0, 38)
+creditLabel.BackgroundTransparency = 1
+creditLabel.Text = "Script by DZS_AnhTu"
+creditLabel.TextSize = 12
+creditLabel.Font = Enum.Font.GothamBold
+creditLabel.TextXAlignment = Enum.TextXAlignment.Left
+creditLabel.TextColor3 = Color3.fromRGB(255, 0, 0)
+creditLabel.Parent = mainFrame
+
+local minimizeBtn = Instance.new("TextButton")
+minimizeBtn.Size = UDim2.new(0, 30, 0, 30)
+minimizeBtn.Position = UDim2.new(1, -70, 0, 5)
+minimizeBtn.BackgroundColor3 = Color3.fromRGB(220, 170, 40)
+minimizeBtn.Text = "−"
+minimizeBtn.TextColor3 = Color3.new(1, 1, 1)
+minimizeBtn.TextSize = 22
+minimizeBtn.Font = Enum.Font.GothamBold
+minimizeBtn.BorderSizePixel = 0
+minimizeBtn.Parent = mainFrame
+
+local minCorner = Instance.new("UICorner")
+minCorner.CornerRadius = UDim.new(0, 8)
+minCorner.Parent = minimizeBtn
+addRainbowStroke(minimizeBtn, 1.5)
+
+local closeBtn = Instance.new("TextButton")
+closeBtn.Size = UDim2.new(0, 30, 0, 30)
+closeBtn.Position = UDim2.new(1, -36, 0, 5)
+closeBtn.BackgroundColor3 = Color3.fromRGB(200, 60, 60)
+closeBtn.Text = "×"
+closeBtn.TextColor3 = Color3.new(1, 1, 1)
+closeBtn.TextSize = 22
+closeBtn.Font = Enum.Font.GothamBold
+closeBtn.BorderSizePixel = 0
+closeBtn.Parent = mainFrame
+
+local closeCorner = Instance.new("UICorner")
+closeCorner.CornerRadius = UDim.new(0, 8)
+closeCorner.Parent = closeBtn
+addRainbowStroke(closeBtn, 1.5)
+
+local speedLabel = Instance.new("TextLabel")
+speedLabel.Size = UDim2.new(1, -40, 0, 28)
+speedLabel.Position = UDim2.new(0, 20, 0, 62)
+speedLabel.BackgroundTransparency = 1
+speedLabel.Text = "Tốc độ: " .. flySpeed
+speedLabel.TextColor3 = Color3.new(1, 1, 1)
+speedLabel.TextSize = 16
+speedLabel.Font = Enum.Font.GothamMedium
+speedLabel.Parent = mainFrame
+
+local minusBtn = Instance.new("TextButton")
+minusBtn.Size = UDim2.new(0, 55, 0, 40)
+minusBtn.Position = UDim2.new(0, 20, 0, 97)
+minusBtn.BackgroundColor3 = Color3.fromRGB(60, 65, 85)
+minusBtn.Text = "−"
+minusBtn.TextColor3 = Color3.new(1, 1, 1)
+minusBtn.TextSize = 24
+minusBtn.Font = Enum.Font.GothamBold
+minusBtn.BorderSizePixel = 0
+minusBtn.Parent = mainFrame
+
+local minusCorner = Instance.new("UICorner")
+minusCorner.CornerRadius = UDim.new(0, 8)
+minusCorner.Parent = minusBtn
+addRainbowStroke(minusBtn, 1.5)
+
+local plusBtn = Instance.new("TextButton")
+plusBtn.Size = UDim2.new(0, 55, 0, 40)
+plusBtn.Position = UDim2.new(0, 145, 0, 97)
+plusBtn.BackgroundColor3 = Color3.fromRGB(60, 65, 85)
+plusBtn.Text = "+"
+plusBtn.TextColor3 = Color3.new(1, 1, 1)
+plusBtn.TextSize = 24
+plusBtn.Font = Enum.Font.GothamBold
+plusBtn.BorderSizePixel = 0
+plusBtn.Parent = mainFrame
+
+local plusCorner = Instance.new("UICorner")
+plusCorner.CornerRadius = UDim.new(0, 8)
+plusCorner.Parent = plusBtn
+addRainbowStroke(plusBtn, 1.5)
+
+local flyBtn = Instance.new("TextButton")
+flyBtn.Size = UDim2.new(1, -40, 0, 45)
+flyBtn.Position = UDim2.new(0, 20, 0, 152)
+flyBtn.BackgroundColor3 = Color3.fromRGB(50, 120, 200)
+flyBtn.Text = "BẬT BAY"
+flyBtn.TextColor3 = Color3.new(1, 1, 1)
+flyBtn.TextSize = 18
+flyBtn.Font = Enum.Font.GothamBold
+flyBtn.BorderSizePixel = 0
+flyBtn.Parent = mainFrame
+
+local flyCorner = Instance.new("UICorner")
+flyCorner.CornerRadius = UDim.new(0, 10)
+flyCorner.Parent = flyBtn
+addRainbowStroke(flyBtn, 2)
+
+local hintLabel = Instance.new("TextLabel")
+hintLabel.Size = UDim2.new(1, -40, 0, 50)
+hintLabel.Position = UDim2.new(0, 20, 0, 207)
+hintLabel.BackgroundTransparency = 1
+hintLabel.Text = "Nhìn hướng nào bay hướng đó\nJoystick: di chuyển theo góc nhìn"
+hintLabel.TextColor3 = Color3.fromRGB(160, 160, 180)
+hintLabel.TextSize = 12
+hintLabel.Font = Enum.Font.Gotham
+hintLabel.TextWrapped = true
+hintLabel.Parent = mainFrame
+
+-- ============================================
+-- HIỆU ỨNG 7 MÀU (credit + viền)
+-- ============================================
+task.spawn(function()
+    local i = 1
+    while screenGui.Parent do
+        local color = rainbowColors[i]
+        creditLabel.TextColor3 = color
+        for _, stroke in ipairs(strokeList) do
+            if stroke.Parent then
+                stroke.Color = color
+            end
+        end
+        i = i + 1
+        if i > #rainbowColors then i = 1 end
+        task.wait(0.2)
+    end
+end)
+
+-- ============================================
+-- KÉO MENU
+-- ============================================
+local dragging, dragStart, startPos = false, nil, nil
+
+mainFrame.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        dragStart = input.Position
+        startPos = mainFrame.Position
+    end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+    if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+        local delta = input.Position - dragStart
+        mainFrame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+    end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = false
+    end
+end)
+
+-- ============================================
+-- THU NHỎ / ĐÓNG
+-- ============================================
+local minimized = false
+
+local function setMinimized(state)
+    minimized = state
+    titleLabel.Text = state and "✈" or "✈ MENU BAY"
+    creditLabel.Visible = true
+    creditLabel.Position = state and UDim2.new(0, 30, 0, 10) or UDim2.new(0, 8, 0, 38)
+    creditLabel.Size = state and UDim2.new(1, -70, 0, 20) or UDim2.new(1, -16, 0, 18)
+    speedLabel.Visible = not state
+    minusBtn.Visible = not state
+    plusBtn.Visible = not state
+    flyBtn.Visible = not state
+    hintLabel.Visible = not state
+    mainFrame.Size = state and UDim2.new(0, 220, 0, 40) or UDim2.new(0, 220, 0, 290)
+    minimizeBtn.Text = state and "+" or "−"
+end
+
+minimizeBtn.MouseButton1Click:Connect(function()
+    setMinimized(not minimized)
+end)
+
+closeBtn.MouseButton1Click:Connect(function()
+    if isFlying then
+        isFlying = false
+        if flyConnection then flyConnection:Disconnect() flyConnection = nil end
+        if bv then bv:Destroy() end
+        if bg then bg:Destroy() end
+        local char = player.Character
+        if char then
+            local hum = char:FindFirstChildOfClass("Humanoid")
+            if hum then hum.PlatformStand = false end
+        end
+    end
+    screenGui:Destroy()
+end)
+
+-- ============================================
+-- TỐC ĐỘ
+-- ============================================
+minusBtn.MouseButton1Click:Connect(function()
+    flySpeed = math.max(10, flySpeed - 5)
+    speedLabel.Text = "Tốc độ: " .. flySpeed
+end)
+
+plusBtn.MouseButton1Click:Connect(function()
+    flySpeed = math.min(300, flySpeed + 5)
+    speedLabel.Text = "Tốc độ: " .. flySpeed
+end)
+
+-- ============================================
+-- BAY MƯỢT THEO GÓC NHÌN
+-- ============================================
+local function startFlying()
+    local char = player.Character
+    if not char then return end
+
+    local root = char:FindFirstChild("HumanoidRootPart")
+    local humanoid = char:FindFirstChildOfClass("Humanoid")
+    if not root or not humanoid then return end
+
+    isFlying = true
+    currentVelocity = Vector3.zero
+
+    bv = Instance.new("BodyVelocity")
+    bv.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
+    bv.Velocity = Vector3.zero
+    bv.Parent = root
+
+    bg = Instance.new("BodyGyro")
+    bg.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
+    bg.P = 25000
+    bg.D = 500
+    bg.Parent = root
+
+    humanoid.PlatformStand = true
+
+    flyBtn.Text = "TẮT BAY"
+    flyBtn.BackgroundColor3 = Color3.fromRGB(200, 60, 60)
+
+    flyConnection = RunService.RenderStepped:Connect(function(dt)
+        if not isFlying then return end
+
+        local c = player.Character
+        if not c then return end
+        local r = c:FindFirstChild("HumanoidRootPart")
+        local hum = c:FindFirstChildOfClass("Humanoid")
+        if not r or not hum then return end
+
+        local camera = workspace.CurrentCamera
+        if not camera then return end
+
+        -- Xoay nhân vật theo hướng camera (nhanh + mượt)
+        bg.CFrame = camera.CFrame
+
+        local moveDir = hum.MoveDirection
+        local camCF = camera.CFrame
+        local look = camCF.LookVector
+        local right = camCF.RightVector
+
+        local inputZ = moveDir:Dot(look)
+        local inputX = moveDir:Dot(right)
+
+        local targetVelocity = Vector3.zero
+
+        if math.abs(inputX) > 0.01 or math.abs(inputZ) > 0.01 then
+            local flyDir = look * inputZ + right * inputX
+            if flyDir.Magnitude > 0.01 then
+                targetVelocity = flyDir.Unit * flySpeed
+            end
+        end
+
+        -- Mượt hơn: dùng dt để nội suy ổn định theo frame rate
+        local baseRate = targetVelocity.Magnitude > 0 and 12 or 6
+        local alpha = math.clamp(dt * baseRate, 0, 1)
+        currentVelocity = currentVelocity:Lerp(targetVelocity, alpha)
+
+        if currentVelocity.Magnitude < 0.3 then
+            currentVelocity = Vector3.zero
+        end
+
+        bv.Velocity = currentVelocity
+    end)
+end
+
+local function stopFlying()
+    isFlying = false
+    currentVelocity = Vector3.zero
+
+    if flyConnection then
+        flyConnection:Disconnect()
+        flyConnection = nil
+    end
+
+    if bv then bv:Destroy() bv = nil end
+    if bg then bg:Destroy() bg = nil end
+
+    local char = player.Character
+    if char then
+        local humanoid = char:FindFirstChildOfClass("Humanoid")
+        if humanoid then
+            humanoid.PlatformStand = false
+        end
+    end
+
+    flyBtn.Text = "BẬT BAY"
+    flyBtn.BackgroundColor3 = Color3.fromRGB(50, 120, 200)
+end
+
+flyBtn.MouseButton1Click:Connect(function()
+    if isFlying then
+        stopFlying()
+    else
+        startFlying()
+    end
+end)
+
+player.CharacterAdded:Connect(function()
+    if isFlying then stopFlying() end
+end)
